@@ -8,8 +8,15 @@
 (def public-map
   {:public true})
 
+(def load-token
+  (atom nil))
+
 (defn- private-fn
   [a] (not a))
+
+(defn- private-testable-fn
+  [a]
+  (if a :private :other))
 
 (defn testable-fn
   [a b]

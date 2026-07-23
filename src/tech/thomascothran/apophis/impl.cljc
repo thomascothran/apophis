@@ -66,6 +66,27 @@
   [args]
   (fn-sym->testable (second args)))
 
+(defn ns-sym->testable
+  "Find the public, non-macro function Vars in a namespace."
+  [ns-sym]
+  (require ns-sym)
+  (let [target-ns (find-ns ns-sym)
+        functions (->> (ns-publics target-ns)
+                       vals
+                       (filter #(and (fn? (var-get %))
+                                     (not (:macro (meta %)))))
+                       (mapv #(fn-sym->testable (symbol %))))]
+    ^{:type :ns}
+    {:namespace target-ns
+     :symbol ns-sym
+     :functions functions}))
+
+(defmethod ports/find-testable
+  [:ns #?(:clj clojure.lang.Symbol
+          :cljs Symbol)]
+  [args]
+  (ns-sym->testable (second args)))
+
 (comment
   (ports/find-testable
    [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))
@@ -75,8 +96,24 @@
   [_strategy test-fn testable mutations]
   (r/run-fn-all test-fn testable mutations))
 
-(defmethod ports/survivors
-  [:all :fn]
+(defmethod ports/results
+  [:all :ns]
+  [strategy test-fn testable mutations]
+  (into []
+        (mapcat #(ports/results strategy test-fn % mutations))
+        (:functions testable)))
+
+(defn- surviving-results
   [strategy test-fn testable mutations]
   (filter #(= :survived (:status %))
           (ports/results strategy test-fn testable mutations)))
+
+(defmethod ports/survivors
+  [:all :fn]
+  [strategy test-fn testable mutations]
+  (surviving-results strategy test-fn testable mutations))
+
+(defmethod ports/survivors
+  [:all :ns]
+  [strategy test-fn testable mutations]
+  (surviving-results strategy test-fn testable mutations))

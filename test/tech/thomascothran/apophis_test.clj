@@ -23,6 +23,22 @@
               (map :status)
               set))))
 
+(deftest test-results-target-a-namespace
+  (let [results (a/results
+                 (constantly {:fail 0 :error 0})
+                 [:ns 'tech.thomascothran.apophis.impl-test.testns])]
+    (is (= 1 (count results))
+        "Only the mutable public function should produce a result")
+    (is (= #{'tech.thomascothran.apophis.impl-test.testns/testable-fn}
+           (set (map :symbol results))))
+    (is (= #{:survived} (set (map :status results))))))
+
+(deftest test-namespace-survivors-exclude-killed-mutants
+  (is (empty?
+       (a/survivors
+        (constantly {:fail 1 :error 0})
+        [:ns 'tech.thomascothran.apophis.impl-test.testns]))))
+
 (deftest test-returns-no-survivors-when-tests-kill-mutants
   (is (empty? (a/survivors (constantly {:fail 1 :pass 1 :test 2})
                            [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))

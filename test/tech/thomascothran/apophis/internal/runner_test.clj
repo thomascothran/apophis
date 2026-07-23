@@ -33,6 +33,19 @@
                        testable-fn
                        if-mutations))))
 
+(deftest test-restores-only-the-target-var
+  (let [target-var #'tns/testable-fn
+        original-root (var-get target-var)
+        original-meta (meta target-var)
+        original-load-token tns/load-token]
+    (r/run-fn-all test-fn testable-fn if-mutations)
+    (is (identical? original-root (var-get target-var))
+        "The exact original function root is restored")
+    (is (= original-meta (meta target-var))
+        "The original Var metadata is restored")
+    (is (identical? original-load-token tns/load-token)
+        "The target namespace is not reloaded")))
+
 (deftest test-mutant-evaluation-errors-do-not-abort-the-run
   (let [result (r/run-fn-all test-fn
                              testable-fn

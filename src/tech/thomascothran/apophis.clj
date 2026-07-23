@@ -10,7 +10,9 @@
   `test-fn` runs the relevant test suite and returns a clojure.test-style
   result map containing numeric `:fail` and, optionally, `:error` counts.
   `testable` identifies the mutation target, for example
-  `[:fn 'my-app/my-fn]`."
+  `[:fn 'my-app/my-fn]`, `[:fn #'my-app/my-fn]`, or `[:ns 'my-app.core]`.
+  Namespace targets include
+  public, non-macro functions."
   [test-fn testable]
   (ports/results :all test-fn
                  (ports/find-testable testable)
