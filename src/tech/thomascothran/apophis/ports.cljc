@@ -8,6 +8,10 @@
   (fn [[testable-type reference]]
     [testable-type (type reference)]))
 
+(defmulti results
+  (fn [strategy _test-fn testable _mutations]
+    [strategy (type testable)]))
+
 (defmulti survivors
   (fn [strategy _test-fn testable _mutations]
     [strategy (type testable)]))

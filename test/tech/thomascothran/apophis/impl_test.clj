@@ -43,6 +43,33 @@
       (is (= expected
              (spawn-mutants mutations/default-swaps '(clojure.core/+ 1 2)))))))
 
+(deftest test-default-mutation-catalog
+  (let [examples [['(if true :a :b) 1]
+                  ['(if-not true :a :b) 1]
+                  ['(and true false) 1]
+                  ['(when true :a) 1]
+                  ['(when-not true :a) 1]
+                  ['(filter odd? [1 2]) 1]
+                  ['(empty? []) 2]
+                  ['(seq []) 1]
+                  ['(some? nil) 1]
+                  ['(boolean true) 1]
+                  ['(< 1 2) 2]
+                  ['(+ 3 2) 1]
+                  ['(* 6 2) 1]
+                  ['(= 1 1) 1]]]
+    (is (= (set (map (comp first first) examples))
+           (set (map #(symbol (name %)) (keys mutations/default-swaps))))
+        "Every default mutation operator should have a representative example")
+    (doseq [[form expected-mutant-count] examples]
+      (let [original-result (eval form)
+            mutants (spawn-mutants mutations/default-swaps form)]
+        (is (= expected-mutant-count (count mutants))
+            (str "Unexpected mutant count for " form))
+        (doseq [mutant mutants]
+          (is (not= original-result (eval mutant))
+              (str mutant " should compile and change representative behavior")))))))
+
 (deftest test-find-src-form
   (require 'tech.thomascothran.apophis.impl-test.testns :reload)
   (is (= {:form '(defn testable-fn [a b]

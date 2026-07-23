@@ -1,6 +1,13 @@
 (ns tech.thomascothran.apophis.internal.runner
   (:require [tech.thomascothran.apophis.ports :as p]))
 
+(defn- result-status
+  [test-result]
+  (if (or (pos? (get test-result :fail 0))
+          (pos? (get test-result :error 0)))
+    :killed
+    :survived))
+
 (defn fn-survivors
   [test-fn testable-fn mutations]
   (let [original-form (get testable-fn :form)
@@ -11,13 +18,23 @@
             (binding [*ns* form-ns]
               (try
                 (eval mutation)
-                (assoc (test-fn)
-                       :mutation mutation
-                       :ns (symbol (str form-ns))
-                       :symbol fn-symbol
-                       :original-form original-form)
+                (try
+                  (let [test-result (test-fn)]
+                    (assoc test-result
+                           :status (result-status test-result)
+                           :mutation mutation
+                           :ns (symbol (str form-ns))
+                           :symbol fn-symbol
+                           :original-form original-form))
+                  (catch Exception e
+                    {:status :invalid
+                     :phase :test
+                     :exception e
+                     :mutation mutation}))
                 (catch Exception e
-                  {:exception e
+                  {:status :invalid
+                   :phase :evaluation
+                   :exception e
                    :mutation mutation}))))
           mutations)))
 

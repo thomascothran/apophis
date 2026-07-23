@@ -7,8 +7,21 @@
         (a/survivors (constantly {:fail 0 :pass 1 :test 1})
                      [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])]
     (is (= 1 (count result)))
+    (is (= :survived (-> result first :status)))
     (is (= '(defn testable-fn [a b] (clojure.core/if-not a public-map b))
            (-> result first :mutation)))))
+
+(deftest test-results-classify-surviving-and-killed-mutants
+  (is (= #{:survived}
+         (->> (a/results (constantly {:fail 0 :error 0})
+                         [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])
+              (map :status)
+              set)))
+  (is (= #{:killed}
+         (->> (a/results (constantly {:fail 1 :error 0})
+                         [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])
+              (map :status)
+              set))))
 
 (deftest test-returns-no-survivors-when-tests-kill-mutants
   (is (empty? (a/survivors (constantly {:fail 1 :pass 1 :test 2})

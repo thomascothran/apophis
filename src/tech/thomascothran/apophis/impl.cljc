@@ -70,15 +70,13 @@
   (ports/find-testable
    [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))
 
-(defn- survived?
-  [result]
-  (and (not (:exception result))
-       (zero? (get result :fail 0))
-       (zero? (get result :error 0))))
+(defmethod ports/results
+  [:all :fn]
+  [_strategy test-fn testable mutations]
+  (r/run-fn-all test-fn testable mutations))
 
 (defmethod ports/survivors
   [:all :fn]
-  [_strategy test-fn testable mutations]
-  ;; you have to find the testable here!
-  (filter survived?
-          (r/run-fn-all test-fn testable mutations)))
+  [strategy test-fn testable mutations]
+  (filter #(= :survived (:status %))
+          (ports/results strategy test-fn testable mutations)))

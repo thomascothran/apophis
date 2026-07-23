@@ -7,10 +7,9 @@
    `when #{`when-not}
    `when-not #{`when}
    `filter #{`remove}
-   `empty? #{`seq `not-empy?}
+   `empty? #{`seq `not-empty}
    `seq #{`empty?}
    `some? #{`any?}
-   `any? #{`some}
    `boolean #{`not}
    `< #{`= `>}
    `+ #{`-}

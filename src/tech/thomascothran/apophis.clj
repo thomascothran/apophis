@@ -3,16 +3,23 @@
             [tech.thomascothran.apophis.mutations :as mutations]
             [tech.thomascothran.apophis.impl]))
 
-(defn survivors
-  "Returns a sequence of survivors.
+(defn results
+  "Returns every mutation result, classified with one of these statuses:
+  `:survived`, `:killed`, or `:invalid`.
 
-  Params
-  ------
-  - `test-fn` is your test function that will run the test suite.
-     It must return a map with the key `:fail`, with an integer
-     value representing the number of failed tests.
-  - `testable` is anything that we can run tests agains. For
-     example, `[:fn #'my-app/my-fn]`"
+  `test-fn` runs the relevant test suite and returns a clojure.test-style
+  result map containing numeric `:fail` and, optionally, `:error` counts.
+  `testable` identifies the mutation target, for example
+  `[:fn 'my-app/my-fn]`."
+  [test-fn testable]
+  (ports/results :all test-fn
+                 (ports/find-testable testable)
+                 mutations/default-swaps))
+
+(defn survivors
+  "Returns the mutation results whose status is `:survived`.
+
+  See `results` for parameter and result details."
   [test-fn testable]
   (ports/survivors :all test-fn
                    (ports/find-testable testable)

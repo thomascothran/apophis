@@ -22,6 +22,7 @@
 
 (deftest test-return-results
   (is (= [{:fail 0,
+           :status :survived
            :mutation '(defn testable-fn [a b] (clojure.core/if-not a public-map b)),
            :original-form '(defn testable-fn [a b] (if a public-map b))
            :ns 'tech.thomascothran.apophis.impl-test.testns
@@ -37,7 +38,9 @@
                              testable-fn
                              {`if #{`if-not 'missing-mutation-operator}})]
     (is (= 2 (count result)))
+    (is (= #{:survived :invalid} (set (map :status result))))
     (is (= 1 (count (filter :exception result))))
+    (is (= :evaluation (->> result (filter :exception) first :phase)))
     (is (instance? Exception (->> result
                                   (filter :exception)
                                   first
@@ -50,6 +53,8 @@
                              testable-fn
                              if-mutations)]
     (is (= 1 (count result)))
+    (is (= :invalid (-> result first :status)))
+    (is (= :test (-> result first :phase)))
     (is (= "Test runner failed"
            (-> result first :exception ex-message)))
     (is (= tns/public-map (tns/testable-fn true :fallback))
