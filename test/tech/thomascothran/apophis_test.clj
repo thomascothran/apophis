@@ -27,9 +27,10 @@
   (let [results (a/results
                  (constantly {:fail 0 :error 0})
                  [:ns 'tech.thomascothran.apophis.impl-test.testns])]
-    (is (= 1 (count results))
-        "Only the mutable public function should produce a result")
-    (is (= #{'tech.thomascothran.apophis.impl-test.testns/testable-fn}
+    (is (= 2 (count results))
+        "Only mutable public functions should produce results")
+    (is (= #{'tech.thomascothran.apophis.impl-test.testns/testable-fn
+             'tech.thomascothran.apophis.impl-test.testns/reader-conditional-fn}
            (set (map :symbol results))))
     (is (= #{:survived} (set (map :status results))))))
 

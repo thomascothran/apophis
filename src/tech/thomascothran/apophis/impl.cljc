@@ -32,39 +32,103 @@
   [mutations forms]
   (spawn-mutants mutations forms))
 
-(defn fn-sym->testable
-  "For a given function var, find its source"
+(defn- source-discovery-error!
+  ([reason fn-sym message]
+   (source-discovery-error! reason fn-sym message nil nil))
+  ([reason fn-sym message data cause]
+   (throw (ex-info message
+                   (merge {:apophis/error :source-discovery
+                           :reason reason
+                           :symbol fn-sym}
+                          data)
+                   cause))))
+
+(defn- var->symbol
+  [fn-var]
+  (let [{:keys [ns name]} (meta fn-var)]
+    (symbol (str (ns-name ns)) (str name))))
+
+(defn- find-function-var
   [fn-sym]
-  (let [fn-var (find-var fn-sym)
+  (when-not (and (symbol? fn-sym) (namespace fn-sym))
+    (source-discovery-error!
+     :invalid-symbol fn-sym
+     "Function targets must be namespace-qualified symbols"))
+  (let [ns-sym (symbol (namespace fn-sym))]
+    (when-not (find-ns ns-sym)
+      (try
+        (require ns-sym)
+        (catch Exception e
+          (source-discovery-error!
+           :namespace-not-found fn-sym
+           (str "Could not load namespace " ns-sym)
+           {:namespace ns-sym}
+           e))))
+    (or (find-var fn-sym)
+        (source-discovery-error!
+         :var-not-found fn-sym
+         (str "Could not find Var " fn-sym)))))
 
+(defn- parse-source-forms
+  [fn-sym fn-ns file]
+  (let [source (io/resource file)]
+    (when-not source
+      (source-discovery-error!
+       :source-not-found fn-sym
+       (str "Could not find source resource " file)
+       {:file file}
+       nil))
+    (try
+      (e/parse-string-all
+       (slurp source)
+       {:read-cond :allow
+        :features #{:clj}
+        :auto-resolve-ns true
+        :auto-resolve {:current (ns-name fn-ns)
+                       :all true}
+        :syntax-quote true})
+      (catch Exception e
+        (source-discovery-error!
+         :source-parse-failed fn-sym
+         (str "Could not parse source resource " file)
+         {:file file}
+         e)))))
+
+(defn fn-sym->testable
+  "Find the source form for a namespace-qualified function symbol."
+  [fn-sym]
+  (let [fn-var (find-function-var fn-sym)
         {:keys [file line]} (meta fn-var)
-
-        fn-ns (find-ns (symbol (namespace (symbol fn-var))))
-
-        file-contents (slurp (io/resource file))
-
-        ns-forms (e/parse-string-all
-                  file-contents
-                  {:auto-resolve-ns true
-                   :auto-resolve {:current
-                                  (symbol (str fn-ns)) ; resolve the current namespace
-                                  :all true} ; resolve all symbols
-                   :syntax-quote true})
-
-        form
-        (->> ns-forms
-             (filter (comp (partial = line) :row meta))
-             first)]
-    ^{:type :fn}
-    {:namespace fn-ns
-     :symbol fn-sym
-     :form form}))
+        fn-ns (:ns (meta fn-var))]
+    (when-not (and file line)
+      (source-discovery-error!
+       :source-metadata-missing fn-sym
+       (str "Var " fn-sym " has no source file or line metadata")))
+    (let [form (->> (parse-source-forms fn-sym fn-ns file)
+                    (filter (comp (partial = line) :row meta))
+                    first)]
+      (when-not form
+        (source-discovery-error!
+         :form-not-found fn-sym
+         (str "Could not find the source form for " fn-sym)
+         {:file file :line line}
+         nil))
+      ^{:type :fn}
+      {:namespace fn-ns
+       :symbol fn-sym
+       :form form})))
 
 (defmethod ports/find-testable
   [:fn #?(:clj clojure.lang.Symbol
           :cljs Symbol)]
   [args]
   (fn-sym->testable (second args)))
+
+#?(:clj
+   (defmethod ports/find-testable
+     [:fn clojure.lang.Var]
+     [args]
+     (fn-sym->testable (var->symbol (second args)))))
 
 (defn ns-sym->testable
   "Find the public, non-macro function Vars in a namespace."
@@ -75,7 +139,7 @@
                        vals
                        (filter #(and (fn? (var-get %))
                                      (not (:macro (meta %)))))
-                       (mapv #(fn-sym->testable (symbol %))))]
+                       (mapv #(fn-sym->testable (var->symbol %))))]
     ^{:type :ns}
     {:namespace target-ns
      :symbol ns-sym

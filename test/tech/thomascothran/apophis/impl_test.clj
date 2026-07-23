@@ -1,7 +1,9 @@
 (ns tech.thomascothran.apophis.impl-test
-  (:require [clojure.test :refer :all]
+  (:require [clojure.java.io :as io]
+            [clojure.test :refer :all]
             [tech.thomascothran.apophis.impl-test.testns :as tns]
             [tech.thomascothran.apophis.mutations :as mutations]
+            [tech.thomascothran.apophis.ports :as ports]
             [tech.thomascothran.apophis.impl
              :refer [spawn-mutants fn-sym->testable]]))
 
@@ -82,6 +84,72 @@
 (comment
   (meta #'tech.thomascothran.apophis.impl-test.testns/testable-fn)
   (name (symbol #'tns/testable-fn)))
+
+(deftest test-find-src-form-from-var
+  (is (= (fn-sym->testable
+          'tech.thomascothran.apophis.impl-test.testns/testable-fn)
+         (ports/find-testable [:fn #'tns/testable-fn]))))
+
+(deftest test-find-src-form-loads-an-unloaded-namespace
+  (let [ns-sym 'tech.thomascothran.apophis.source-fixture.unloaded
+        fn-sym 'tech.thomascothran.apophis.source-fixture.unloaded/discoverable]
+    (is (nil? (find-ns ns-sym)))
+    (is (= '(defn discoverable [x] (+ x 1))
+           (:form (fn-sym->testable fn-sym))))
+    (is (find-ns ns-sym))))
+
+(deftest test-find-src-form-processes-cljc-reader-conditionals
+  (is (= '(defn reader-conditional-fn
+            [x]
+            (+ x 1))
+         (:form
+          (fn-sym->testable
+           'tech.thomascothran.apophis.impl-test.testns/reader-conditional-fn)))))
+
+(defn- source-discovery-error-data
+  [f]
+  (try
+    (f)
+    ::no-error
+    (catch clojure.lang.ExceptionInfo e
+      (ex-data e))))
+
+(deftest test-source-discovery-reports-a-missing-var
+  (is (= {:apophis/error :source-discovery
+          :reason :var-not-found
+          :symbol 'tech.thomascothran.apophis.impl-test.testns/missing}
+         (select-keys
+          (source-discovery-error-data
+           #(fn-sym->testable
+             'tech.thomascothran.apophis.impl-test.testns/missing))
+          [:apophis/error :reason :symbol]))))
+
+(deftest test-source-discovery-reports-missing-source
+  (is (= {:apophis/error :source-discovery
+          :reason :source-not-found
+          :symbol 'tech.thomascothran.apophis.impl-test.testns/testable-fn}
+         (select-keys
+          (with-redefs [io/resource (constantly nil)]
+            (source-discovery-error-data
+             #(fn-sym->testable
+               'tech.thomascothran.apophis.impl-test.testns/testable-fn)))
+          [:apophis/error :reason :symbol]))))
+
+(deftest test-source-discovery-reports-a-missing-form
+  (let [target-var #'tns/testable-fn
+        original-meta (meta target-var)]
+    (try
+      (alter-meta! target-var assoc :line 1000000)
+      (is (= {:apophis/error :source-discovery
+              :reason :form-not-found
+              :symbol 'tech.thomascothran.apophis.impl-test.testns/testable-fn}
+             (select-keys
+              (source-discovery-error-data
+               #(fn-sym->testable
+                 'tech.thomascothran.apophis.impl-test.testns/testable-fn))
+              [:apophis/error :reason :symbol])))
+      (finally
+        (reset-meta! target-var original-meta)))))
 
 (deftest test-find-src-form-ns-resolution
   (is (= {:form '(defn fn-ns-kw

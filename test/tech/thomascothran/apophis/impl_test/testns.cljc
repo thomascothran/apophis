@@ -30,6 +30,11 @@
   [a]
   [::a ::set/a a])
 
+(defn reader-conditional-fn
+  [x]
+  #?(:clj (+ x 1)
+     :cljs (- x 1)))
+
 (comment
   (->> (ns-interns *ns*)
        vals
