@@ -31,3 +31,38 @@
          (r/run-fn-all test-fn
                        testable-fn
                        if-mutations))))
+
+(deftest test-mutant-evaluation-errors-do-not-abort-the-run
+  (let [result (r/run-fn-all test-fn
+                             testable-fn
+                             {`if #{`if-not 'missing-mutation-operator}})]
+    (is (= 2 (count result)))
+    (is (= 1 (count (filter :exception result))))
+    (is (instance? Exception (->> result
+                                  (filter :exception)
+                                  first
+                                  :exception)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after an invalid mutant")))
+
+(deftest test-test-function-errors-do-not-abort-the-run
+  (let [result (r/run-fn-all #(throw (ex-info "Test runner failed" {}))
+                             testable-fn
+                             if-mutations)]
+    (is (= 1 (count result)))
+    (is (= "Test runner failed"
+           (-> result first :exception ex-message)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after the test runner throws")))
+
+(deftest test-original-function-is-restored-when-the-run-aborts
+  (is (thrown? Exception
+               (with-redefs [r/fn-survivors
+                             (fn [_test-fn testable _mutations]
+                               (binding [*ns* (:namespace testable)]
+                                 (eval '(defn testable-fn [a b]
+                                          (if-not a public-map b))))
+                               (throw (ex-info "Unexpected runner failure" {})))]
+                 (r/run-fn-all test-fn testable-fn if-mutations))))
+  (is (= tns/public-map (tns/testable-fn true :fallback))
+      "The finally block restores the original namespace"))
