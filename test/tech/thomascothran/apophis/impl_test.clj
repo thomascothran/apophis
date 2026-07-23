@@ -1,6 +1,7 @@
 (ns tech.thomascothran.apophis.impl-test
   (:require [clojure.test :refer :all]
             [tech.thomascothran.apophis.impl-test.testns :as tns]
+            [tech.thomascothran.apophis.mutations :as mutations]
             [tech.thomascothran.apophis.impl
              :refer [spawn-mutants fn-sym->testable]]))
 
@@ -33,7 +34,14 @@
           <mutation {`< #{`> `=}}
           expected #{`(> 1 2) `(= 1 2)}
           result (spawn-mutants <mutation <form)]
-      (is (= expected result)))))
+      (is (= expected result))))
+
+  (testing "Default mutations match unqualified and clojure.core-qualified symbols"
+    (let [expected #{'(clojure.core/- 1 2)}]
+      (is (= expected
+             (spawn-mutants mutations/default-swaps '(+ 1 2))))
+      (is (= expected
+             (spawn-mutants mutations/default-swaps '(clojure.core/+ 1 2)))))))
 
 (deftest test-find-src-form
   (require 'tech.thomascothran.apophis.impl-test.testns :reload)

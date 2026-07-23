@@ -5,11 +5,22 @@
             [tech.thomascothran.apophis.internal.runner :as r]
             [tech.thomascothran.apophis.ports :as ports]))
 
+(defn- mutation-replacements
+  [mutations node]
+  (let [alternate (when (symbol? node)
+                    (if (= "clojure.core" (namespace node))
+                      (symbol (name node))
+                      (when-not (namespace node)
+                        (symbol "clojure.core" (name node)))))]
+    (or (get mutations node)
+        (when alternate
+          (get mutations alternate)))))
+
 (defn spawn-mutants
   [mutations form]
   (loop [mutants #{}
          loc (z/seq-zip form)]
-    (let [mutants' (->> (mutations (z/node loc))
+    (let [mutants' (->> (mutation-replacements mutations (z/node loc))
                         (map #(z/root (z/replace loc %)))
                         (into mutants))]
       (if (z/end? loc)
@@ -59,13 +70,15 @@
   (ports/find-testable
    [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))
 
-(defn- failed?
+(defn- survived?
   [result]
-  (pos? (get result :fail)))
+  (and (not (:exception result))
+       (zero? (get result :fail 0))
+       (zero? (get result :error 0))))
 
 (defmethod ports/survivors
   [:all :fn]
   [_strategy test-fn testable mutations]
   ;; you have to find the testable here!
-  (filter failed?
+  (filter survived?
           (r/run-fn-all test-fn testable mutations)))

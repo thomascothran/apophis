@@ -5,8 +5,8 @@
     (type mutations)))
 
 (defmulti find-testable
-  (fn [reference]
-    (type reference)))
+  (fn [[testable-type reference]]
+    [testable-type (type reference)]))
 
 (defmulti survivors
   (fn [strategy _test-fn testable _mutations]

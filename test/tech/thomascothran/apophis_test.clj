@@ -2,16 +2,18 @@
   (:require [clojure.test :refer [deftest is]]
             [tech.thomascothran.apophis :as a]))
 
-(deftest test-returns-nothing-when-successful
-  (is (empty? (a/survivors (constantly {:fail 0 :pass 1 :test 1})
-                           [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))
-
-(deftest test-returns-survivors
+(deftest test-returns-survivors-when-tests-pass
   (let [result
-        (a/survivors (constantly {:fail 1 :pass 1 :test 2})
+        (a/survivors (constantly {:fail 0 :pass 1 :test 1})
                      [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])]
     (is (= 1 (count result)))
     (is (= '(defn testable-fn [a b] (clojure.core/if-not a public-map b))
-           (-> result
-               first
-               (get :mutation))))))
+           (-> result first :mutation)))))
+
+(deftest test-returns-no-survivors-when-tests-kill-mutants
+  (is (empty? (a/survivors (constantly {:fail 1 :pass 1 :test 2})
+                           [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))
+
+(deftest test-errors-kill-mutants
+  (is (empty? (a/survivors (constantly {:error 1 :fail 0 :pass 0 :test 1})
+                           [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))
