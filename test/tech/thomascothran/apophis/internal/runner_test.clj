@@ -66,7 +66,7 @@
                              testable-fn
                              if-mutations)]
     (is (= 1 (count result)))
-    (is (= :invalid (-> result first :status)))
+    (is (= :run-error (-> result first :status)))
     (is (= :test (-> result first :phase)))
     (is (= "Test runner failed"
            (-> result first :exception ex-message)))

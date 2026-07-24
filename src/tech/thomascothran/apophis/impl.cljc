@@ -16,16 +16,48 @@
         (when alternate
           (get mutations alternate)))))
 
+(defn- rebuild-form
+  [node children]
+  (let [rebuilt (cond
+                  (list? node) (apply list children)
+                  (map-entry? node) (vec children)
+                  (seq? node) (doall children)
+                  :else (into (empty node) children))]
+    (if-let [m (meta node)]
+      (with-meta rebuilt m)
+      rebuilt)))
+
+(defn- form-zip
+  [form]
+  (z/zipper coll? seq rebuild-form form))
+
+(defn- quoted-form?
+  [node]
+  (and (seq? node)
+       (= 'quote (first node))))
+
+(defn- next-after-subtree
+  [loc]
+  (let [depth (count (z/path loc))]
+    (loop [next-loc (z/next loc)]
+      (if (or (z/end? next-loc)
+              (<= (count (z/path next-loc)) depth))
+        next-loc
+        (recur (z/next next-loc))))))
+
 (defn spawn-mutants
   [mutations form]
   (loop [mutants #{}
-         loc (z/seq-zip form)]
+         loc (form-zip form)]
     (let [mutants' (->> (mutation-replacements mutations (z/node loc))
                         (map #(z/root (z/replace loc %)))
                         (into mutants))]
       (if (z/end? loc)
         mutants'
-        (recur mutants' (z/next loc))))))
+        (recur mutants'
+               (if (quoted-form? (z/node loc))
+                 (next-after-subtree loc)
+                 (z/next loc)))))))
 
 (defmethod ports/spawn-mutants
   :default

@@ -45,6 +45,21 @@
       (is (= expected
              (spawn-mutants mutations/default-swaps '(clojure.core/+ 1 2)))))))
 
+(deftest test-does-not-mutate-quoted-data
+  (testing "A fully quoted form has no mutation points"
+    (is (empty?
+         (spawn-mutants mutations/default-swaps
+                        '(quote (+ 1 2))))))
+
+  (testing "Executable code is mutated without changing adjacent quoted data"
+    (let [form '(defn calculate [x]
+                  {:documentation (quote (+ x 1))
+                   :result (+ x 1)})]
+      (is (= #{'(defn calculate [x]
+                 {:documentation (quote (+ x 1))
+                  :result (clojure.core/- x 1)})}
+             (spawn-mutants mutations/default-swaps form))))))
+
 (deftest test-default-mutation-catalog
   (let [examples [['(if true :a :b) 1]
                   ['(if-not true :a :b) 1]

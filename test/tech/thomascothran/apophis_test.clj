@@ -44,6 +44,16 @@
   (is (empty? (a/survivors (constantly {:fail 1 :pass 1 :test 2})
                            [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))
 
-(deftest test-errors-kill-mutants
-  (is (empty? (a/survivors (constantly {:error 1 :fail 0 :pass 0 :test 1})
-                           [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]))))
+(deftest test-reported-test-errors-kill-mutants
+  (is (= #{:killed}
+         (->> (a/results (constantly {:error 1 :fail 0 :pass 0 :test 1})
+                         [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])
+              (map :status)
+              set))))
+
+(deftest test-thrown-test-runner-errors-have-an-unknown-outcome
+  (is (= #{:run-error}
+         (->> (a/results #(throw (ex-info "Test infrastructure failed" {}))
+                         [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])
+              (map :status)
+              set))))

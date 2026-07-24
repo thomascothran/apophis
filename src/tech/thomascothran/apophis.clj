@@ -5,7 +5,7 @@
 
 (defn results
   "Returns every mutation result, classified with one of these statuses:
-  `:survived`, `:killed`, or `:invalid`.
+  `:survived`, `:killed`, `:invalid`, or `:run-error`.
 
   `test-fn` runs the relevant test suite and returns a clojure.test-style
   result map containing numeric `:fail` and, optionally, `:error` counts.

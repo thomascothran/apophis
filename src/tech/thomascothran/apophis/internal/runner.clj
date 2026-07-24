@@ -26,7 +26,7 @@
                :symbol fn-symbol
                :original-form form))
       (catch Exception e
-        {:status :invalid
+        {:status :run-error
          :phase :test
          :exception e
          :mutation mutation}))
