@@ -32,18 +32,29 @@ Extend apophis to test pull requests or commits. Plug in different mutations at 
 
 ;; Function targets also accept Vars: [:fn #'my.test.stuff/my-fn].
 
-;; Target every public, non-macro function in a namespace.
+;; Target every discoverable public, non-macro function in a namespace.
 (apophis/results run-app-tests
                  [:ns 'my.test.stuff])
 
 ;; Return only mutants for which the tests still pass.
 (apophis/survivors run-app-tests
                    [:ns 'my.test.stuff])
+
+;; Configure the per-mutant test timeout in milliseconds (default 5000;
+;; pass `nil` to disable).
+(apophis/results run-app-tests
+                 [:ns 'my.test.stuff]
+                 {:timeout-ms 10000})
 ```
 
-Each result has a `:status` of `:survived`, `:killed`, `:invalid`, or
-`:run-error`. A `:run-error` means the test runner itself threw, so the mutant's
-outcome is unknown.
+Each result has a `:status` of `:survived`, `:killed`, `:timeout`,
+`:invalid`, or `:run-error`. A `:timeout` means the mutant exceeded
+`:timeout-ms` (excluded from `survivors`), and a `:run-error` means the test
+runner itself threw, so the mutant's outcome is unknown.
+
+Namespace targets (`[:ns ...]`) mutate discoverable top-level `def`/`defn`
+functions and skip non-discoverable or unsafe Vars such as protocol methods,
+`defrecord`/`deftype` constructors, and nested or macro-generated definitions.
 
 ## Releasing
 

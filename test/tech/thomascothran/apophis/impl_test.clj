@@ -179,6 +179,73 @@
 
          (fn-sym->testable 'tech.thomascothran.apophis.impl-test.testns/fn-ns-kw))))
 
+(deftest test-find-src-form-parses-standard-clojure-reader-syntax
+  (let [ns-name "tech.thomascothran.apophis.source-fixture.edamame-syntax"]
+    (doseq [fn-name ["with-anon-fn"
+                     "with-regex"
+                     "with-deref"
+                     "with-var-quote"
+                     "with-reader-quote"
+                     "with-ns-kw"]]
+      (let [sym (symbol ns-name fn-name)
+            testable (fn-sym->testable sym)]
+        (is (= sym (:symbol testable)))
+        (is (seq? (:form testable)))))
+    (is (= '(defn with-reader-quote
+              [x]
+              {:quoted (quote (+ x 1))
+               :slash (quote /)
+               :result (+ x 1)})
+           (:form (fn-sym->testable
+                   'tech.thomascothran.apophis.source-fixture.edamame-syntax/with-reader-quote))))
+    (is (= '(defn with-ns-kw
+              [x]
+              [:tech.thomascothran.apophis.source-fixture.edamame-syntax/local
+               :clojure.set/aliased
+               x])
+           (:form (fn-sym->testable
+                   'tech.thomascothran.apophis.source-fixture.edamame-syntax/with-ns-kw))))))
+
+(deftest test-reader-quoted-forms-are-not-mutated
+  (let [form (:form (fn-sym->testable
+                     'tech.thomascothran.apophis.source-fixture.edamame-syntax/with-reader-quote))]
+    (is (= #{'(defn with-reader-quote
+                [x]
+                {:quoted (quote (+ x 1))
+                 :slash (quote /)
+                 :result (clojure.core/- x 1)})}
+           (spawn-mutants mutations/default-swaps form)))))
+
+(deftest test-find-testable-handles-apophis-impl-namespace
+  (let [ns-testable (ports/find-testable [:ns 'tech.thomascothran.apophis.impl])]
+    (is (contains? (set (map :symbol (:functions ns-testable)))
+                   'tech.thomascothran.apophis.impl/spawn-mutants))))
+
+(deftest test-ns-discovery-skips-protocols-records-and-nested-or-generated-fns
+  (let [ns-testable (ports/find-testable
+                     [:ns 'tech.thomascothran.apophis.source-fixture.complex-ns])
+        discovered (set (map :symbol (:functions ns-testable)))
+        skipped (into {} (map (juxt :symbol :reason)) (:skipped ns-testable))]
+    (is (= #{'tech.thomascothran.apophis.source-fixture.complex-ns/normal-fn
+             'tech.thomascothran.apophis.source-fixture.complex-ns/fn-via-def}
+           discovered))
+    (is (contains? skipped 'tech.thomascothran.apophis.source-fixture.complex-ns/greet))
+    (is (contains? skipped 'tech.thomascothran.apophis.source-fixture.complex-ns/->Person))
+    (is (contains? skipped 'tech.thomascothran.apophis.source-fixture.complex-ns/map->Person))
+    (is (contains? skipped 'tech.thomascothran.apophis.source-fixture.complex-ns/closure-fn))
+    (is (contains? skipped 'tech.thomascothran.apophis.source-fixture.complex-ns/generated-fn))))
+
+(deftest test-direct-fn-discovery-rejects-record-constructors-as-unsupported
+  (require 'tech.thomascothran.apophis.source-fixture.complex-ns)
+  (is (= {:apophis/error :source-discovery
+          :reason :unsupported-form
+          :symbol 'tech.thomascothran.apophis.source-fixture.complex-ns/->Person}
+         (select-keys
+          (source-discovery-error-data
+           #(fn-sym->testable
+             'tech.thomascothran.apophis.source-fixture.complex-ns/->Person))
+          [:apophis/error :reason :symbol]))))
+
 #_(defn find-testables
     ([paths] (find-testables paths (all-ns)))
     ([paths namespaces]

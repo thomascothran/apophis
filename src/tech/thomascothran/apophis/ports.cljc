@@ -9,9 +9,9 @@
     [testable-type (type reference)]))
 
 (defmulti results
-  (fn [strategy _test-fn testable _mutations]
+  (fn [strategy _test-fn testable _mutations & _opts]
     [strategy (type testable)]))
 
 (defmulti survivors
-  (fn [strategy _test-fn testable _mutations]
+  (fn [strategy _test-fn testable _mutations & _opts]
     [strategy (type testable)]))

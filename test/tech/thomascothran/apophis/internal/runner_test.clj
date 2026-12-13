@@ -84,3 +84,60 @@
                  (r/run-fn-all test-fn testable-fn if-mutations))))
   (is (= tns/public-map (tns/testable-fn true :fallback))
       "The finally block restores the original namespace"))
+
+(deftest test-timed-out-mutant-returns-timeout-status-and-restores-var
+  (let [started (System/nanoTime)
+        result (r/run-fn-all (fn []
+                               (Thread/sleep 2000)
+                               {:test 1 :pass 1 :fail 0})
+                             testable-fn
+                             if-mutations
+                             {:timeout-ms 50})
+        elapsed-ms (/ (- (System/nanoTime) started) 1e6)]
+    (is (< elapsed-ms 1000)
+        "Timed-out mutant should abort promptly instead of waiting for test-fn")
+    (is (= 1 (count result)))
+    (is (= :timeout (-> result first :status)))
+    (is (= :test (-> result first :phase)))
+    (is (= 50 (-> result first :timeout-ms)))
+    (is (= 'tech.thomascothran.apophis.impl-test.testns/testable-fn
+           (-> result first :symbol)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after a timeout")))
+
+(deftest test-stackoverflow-error-in-test-fn-does-not-abort-the-run
+  (let [result (r/run-fn-all (fn [] (throw (StackOverflowError. "infinite recursion")))
+                             testable-fn
+                             if-mutations)]
+    (is (= 1 (count result)))
+    (is (= :run-error (-> result first :status)))
+    (is (= :test (-> result first :phase)))
+    (is (instance? StackOverflowError (-> result first :exception)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after StackOverflowError")))
+
+(deftest test-assertion-error-in-test-fn-does-not-abort-the-run
+  (let [result (r/run-fn-all (fn [] (throw (AssertionError. "Assert failed")))
+                             testable-fn
+                             if-mutations)]
+    (is (= 1 (count result)))
+    (is (= :run-error (-> result first :status)))
+    (is (= :test (-> result first :phase)))
+    (is (instance? AssertionError (-> result first :exception)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after AssertionError")))
+
+(deftest test-throwable-during-mutant-eval-does-not-abort-the-run
+  (let [bad-testable (assoc testable-fn
+                            :form '(if true
+                                     (defn testable-fn [a b] a)
+                                     (throw (AssertionError. "eval error"))))
+        result (r/run-fn-all test-fn
+                             bad-testable
+                             if-mutations)]
+    (is (= 1 (count result)))
+    (is (= :invalid (-> result first :status)))
+    (is (= :evaluation (-> result first :phase)))
+    (is (instance? AssertionError (-> result first :exception)))
+    (is (= tns/public-map (tns/testable-fn true :fallback))
+        "The original function is restored after a Throwable during evaluation")))

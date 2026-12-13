@@ -101,6 +101,13 @@
          :var-not-found fn-sym
          (str "Could not find Var " fn-sym)))))
 
+(defn- auto-resolve-map
+  [fn-ns]
+  (into {:current (ns-name fn-ns)}
+        (map (fn [[alias-sym target-ns]]
+               [alias-sym (ns-name target-ns)]))
+        (ns-aliases fn-ns)))
+
 (defn- parse-source-forms
   [fn-sym fn-ns file]
   (let [source (io/resource file)]
@@ -113,12 +120,12 @@
     (try
       (e/parse-string-all
        (slurp source)
-       {:read-cond :allow
+       {:all true
+        :read-eval false
+        :read-cond :allow
         :features #{:clj}
         :auto-resolve-ns true
-        :auto-resolve {:current (ns-name fn-ns)
-                       :all true}
-        :syntax-quote true})
+        :auto-resolve (auto-resolve-map fn-ns)})
       (catch Exception e
         (source-discovery-error!
          :source-parse-failed fn-sym
@@ -126,17 +133,44 @@
          {:file file}
          e)))))
 
-(defn fn-sym->testable
-  "Find the source form for a namespace-qualified function symbol."
-  [fn-sym]
-  (let [fn-var (find-function-var fn-sym)
-        {:keys [file line]} (meta fn-var)
-        fn-ns (:ns (meta fn-var))]
+(def ^:private supported-def-heads
+  #{'defn 'defn- 'def
+    'clojure.core/defn 'clojure.core/defn- 'clojure.core/def})
+
+(defn- supported-var-form?
+  [form var-name]
+  (and (seq? form)
+       (contains? supported-def-heads (first form))
+       (symbol? (second form))
+       (= (name var-name) (name (second form)))))
+
+(defn- cached-parse-source-forms
+  [forms-cache fn-sym fn-ns file]
+  (if forms-cache
+    (let [cache-key [(ns-name fn-ns) file]]
+      (if (contains? @forms-cache cache-key)
+        (get @forms-cache cache-key)
+        (let [forms (parse-source-forms fn-sym fn-ns file)]
+          (swap! forms-cache assoc cache-key forms)
+          forms)))
+    (parse-source-forms fn-sym fn-ns file)))
+
+(defn- var->testable
+  [fn-sym fn-var forms-cache]
+  (let [var-meta (meta fn-var)
+        {:keys [file line protocol]} var-meta
+        fn-ns (:ns var-meta)]
+    (when protocol
+      (source-discovery-error!
+       :protocol-method fn-sym
+       (str "Var " fn-sym " is a protocol method and cannot be mutated directly")
+       {:protocol protocol}
+       nil))
     (when-not (and file line)
       (source-discovery-error!
        :source-metadata-missing fn-sym
        (str "Var " fn-sym " has no source file or line metadata")))
-    (let [form (->> (parse-source-forms fn-sym fn-ns file)
+    (let [form (->> (cached-parse-source-forms forms-cache fn-sym fn-ns file)
                     (filter (comp (partial = line) :row meta))
                     first)]
       (when-not form
@@ -145,10 +179,23 @@
          (str "Could not find the source form for " fn-sym)
          {:file file :line line}
          nil))
+      (when-not (supported-var-form? form (:name var-meta))
+        (source-discovery-error!
+         :unsupported-form fn-sym
+         (str "Source form for " fn-sym " is not a directly mutable top-level def/defn")
+         {:file file
+          :line line
+          :form-head (when (seq? form) (first form))}
+         nil))
       ^{:type :fn}
       {:namespace fn-ns
        :symbol fn-sym
        :form form})))
+
+(defn fn-sym->testable
+  "Find the source form for a namespace-qualified function symbol."
+  [fn-sym]
+  (var->testable fn-sym (find-function-var fn-sym) nil))
 
 (defmethod ports/find-testable
   [:fn #?(:clj clojure.lang.Symbol
@@ -162,20 +209,54 @@
      [args]
      (fn-sym->testable (var->symbol (second args)))))
 
+(def ^:private ns-skippable-reasons
+  #{:protocol-method
+    :source-metadata-missing
+    :form-not-found
+    :unsupported-form})
+
+(defn- skippable-ns-discovery-error?
+  [ex-data-map]
+  (and (= :source-discovery (:apophis/error ex-data-map))
+       (or (contains? ns-skippable-reasons (:reason ex-data-map))
+           (and (= :source-not-found (:reason ex-data-map))
+                (contains? #{"NO_SOURCE_PATH" "NO_SOURCE_FILE"}
+                           (:file ex-data-map))))))
+
 (defn ns-sym->testable
-  "Find the public, non-macro function Vars in a namespace."
+  "Find the discoverable public, non-macro function Vars in a namespace.
+  Vars that cannot be safely discovered as top-level def/defn forms (such as
+  protocol methods, record/type constructors, or nested/generated definitions)
+  are skipped and recorded under `:skipped`."
   [ns-sym]
   (require ns-sym)
   (let [target-ns (find-ns ns-sym)
-        functions (->> (ns-publics target-ns)
-                       vals
-                       (filter #(and (fn? (var-get %))
-                                     (not (:macro (meta %)))))
-                       (mapv #(fn-sym->testable (var->symbol %))))]
+        forms-cache (atom {})
+        candidates (->> (ns-publics target-ns)
+                        vals
+                        (filter #(and (fn? (var-get %))
+                                      (not (:macro (meta %)))))
+                        (sort-by var->symbol))
+        {:keys [functions skipped]}
+        (reduce (fn [acc fn-var]
+                  (let [fn-sym (var->symbol fn-var)]
+                    (try
+                      (update acc :functions conj
+                              (var->testable fn-sym fn-var forms-cache))
+                      (catch clojure.lang.ExceptionInfo e
+                        (let [data (ex-data e)]
+                          (if (skippable-ns-discovery-error? data)
+                            (update acc :skipped conj
+                                    {:symbol fn-sym
+                                     :reason (:reason data)})
+                            (throw e)))))))
+                {:functions [] :skipped []}
+                candidates)]
     ^{:type :ns}
     {:namespace target-ns
      :symbol ns-sym
-     :functions functions}))
+     :functions functions
+     :skipped skipped}))
 
 (defmethod ports/find-testable
   [:ns #?(:clj clojure.lang.Symbol
@@ -189,27 +270,40 @@
 
 (defmethod ports/results
   [:all :fn]
-  [_strategy test-fn testable mutations]
-  (r/run-fn-all test-fn testable mutations))
+  ([_strategy test-fn testable mutations]
+   (r/run-fn-all test-fn testable mutations))
+  ([_strategy test-fn testable mutations opts]
+   (r/run-fn-all test-fn testable mutations opts)))
 
 (defmethod ports/results
   [:all :ns]
-  [strategy test-fn testable mutations]
-  (into []
-        (mapcat #(ports/results strategy test-fn % mutations))
-        (:functions testable)))
+  ([strategy test-fn testable mutations]
+   (into []
+         (mapcat #(ports/results strategy test-fn % mutations))
+         (:functions testable)))
+  ([strategy test-fn testable mutations opts]
+   (into []
+         (mapcat #(ports/results strategy test-fn % mutations opts))
+         (:functions testable))))
 
 (defn- surviving-results
-  [strategy test-fn testable mutations]
-  (filter #(= :survived (:status %))
-          (ports/results strategy test-fn testable mutations)))
+  ([strategy test-fn testable mutations]
+   (filter #(= :survived (:status %))
+           (ports/results strategy test-fn testable mutations)))
+  ([strategy test-fn testable mutations opts]
+   (filter #(= :survived (:status %))
+           (ports/results strategy test-fn testable mutations opts))))
 
 (defmethod ports/survivors
   [:all :fn]
-  [strategy test-fn testable mutations]
-  (surviving-results strategy test-fn testable mutations))
+  ([strategy test-fn testable mutations]
+   (surviving-results strategy test-fn testable mutations))
+  ([strategy test-fn testable mutations opts]
+   (surviving-results strategy test-fn testable mutations opts)))
 
 (defmethod ports/survivors
   [:all :ns]
-  [strategy test-fn testable mutations]
-  (surviving-results strategy test-fn testable mutations))
+  ([strategy test-fn testable mutations]
+   (surviving-results strategy test-fn testable mutations))
+  ([strategy test-fn testable mutations opts]
+   (surviving-results strategy test-fn testable mutations opts)))

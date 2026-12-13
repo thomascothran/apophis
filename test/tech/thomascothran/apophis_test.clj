@@ -57,3 +57,22 @@
                          [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn])
               (map :status)
               set))))
+
+(deftest test-timed-out-mutants-have-timeout-status-and-are-excluded-from-survivors
+  (let [hanging-test-fn (fn []
+                          (Thread/sleep 2000)
+                          {:fail 0 :error 0})
+        target [:fn 'tech.thomascothran.apophis.impl-test.testns/testable-fn]]
+    (is (= #{:timeout}
+           (->> (a/results hanging-test-fn target {:timeout-ms 50})
+                (map :status)
+                set)))
+    (is (empty? (a/survivors hanging-test-fn target {:timeout-ms 50})))))
+
+(deftest test-results-target-namespace-with-protocols-records-and-nested-fns
+  (let [results (a/results (constantly {:fail 0 :error 0})
+                           [:ns 'tech.thomascothran.apophis.source-fixture.complex-ns])]
+    (is (= #{'tech.thomascothran.apophis.source-fixture.complex-ns/normal-fn
+             'tech.thomascothran.apophis.source-fixture.complex-ns/fn-via-def}
+           (set (map :symbol results))))
+    (is (= #{:survived} (set (map :status results))))))
